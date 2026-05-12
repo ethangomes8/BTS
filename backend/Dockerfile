@@ -19,7 +19,8 @@ FROM debian:bookworm-slim
 WORKDIR /app
 
 # Installer les dépendances système nécessaires pour sqlite3
-RUN apt-get update && apt-get install -y \
+RUN DEBIAN_FRONTEND=noninteractive apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     libsqlite3-0 \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
