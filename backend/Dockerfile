@@ -1,5 +1,5 @@
 # ─── Stage 1 : Build ────────────────────────────────────────────────────────
-FROM dart:3.3 AS builder
+FROM dart:stable AS builder
 
 WORKDIR /app
 
