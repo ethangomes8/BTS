@@ -193,8 +193,15 @@ class AppDatabase {
   }
 
   Map<String, String> _parseDescriptionsFromTxt() {
-    final txtPath = File('../description_produit.txt').absolute.path;
-    if (!File(txtPath).existsSync()) return const {};
+    // Cherche le fichier dans plusieurs emplacements (local et Docker)
+    final candidates = [
+      '../description_produit.txt',
+      'description_produit.txt',
+    ];
+    final txtPath = candidates
+        .map((p) => File(p).absolute.path)
+        .firstWhere((p) => File(p).existsSync(), orElse: () => '');
+    if (txtPath.isEmpty || !File(txtPath).existsSync()) return const {};
 
     final raw = File(txtPath).readAsStringSync();
     final lines = raw
