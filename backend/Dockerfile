@@ -3,9 +3,12 @@ FROM dart:stable
 WORKDIR /app
 
 # Installer les dépendances système nécessaires pour sqlite3
+# On ajoute libsqlite3-dev car Dart a besoin du lien libsqlite3.so (et pas juste libsqlite3.so.0)
 RUN DEBIAN_FRONTEND=noninteractive apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     libsqlite3-0 \
+    libsqlite3-dev \
+    sqlite3 \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
