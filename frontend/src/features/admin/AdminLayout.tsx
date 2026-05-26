@@ -22,6 +22,7 @@ export default function AdminLayout() {
             <NavLink to="/admin/produits">Produits</NavLink>
             <NavLink to="/admin/types">Types</NavLink>
             <NavLink to="/admin/formats">Formats</NavLink>
+            <NavLink to="/admin/commandes">Commandes</NavLink>
           </nav>
           <button
             className="bts-btn"

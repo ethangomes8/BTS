@@ -15,6 +15,7 @@ class ProductsService {
         t.name as type_name,
         f.label as format_label,
         p.quantity,
+        p.critical_threshold,
         p.image_key
       FROM stock_products p
       JOIN product_types t ON p.type_id = t.id
@@ -30,6 +31,7 @@ class ProductsService {
         typeName: r['type_name'] as String,
         formatLabel: r['format_label'] as String,
         quantity: r['quantity'] as int,
+        criticalThreshold: r['critical_threshold'] as int,
         imageKey: r['image_key'] as String,
       );
     }).toList();
@@ -44,6 +46,7 @@ class ProductsService {
         t.name as type_name,
         f.label as format_label,
         p.quantity,
+        p.critical_threshold,
         p.image_key
       FROM stock_products p
       JOIN product_types t ON p.type_id = t.id
@@ -60,6 +63,7 @@ class ProductsService {
       typeName: r['type_name'] as String,
       formatLabel: r['format_label'] as String,
       quantity: r['quantity'] as int,
+      criticalThreshold: r['critical_threshold'] as int,
       imageKey: r['image_key'] as String,
     );
   }
@@ -71,6 +75,7 @@ class ProductsService {
     required String formatId,
     required int quantity,
     required String imageKey,
+    int criticalThreshold = 10,
   }) {
     final n = name.trim();
     final d = description.trim();
@@ -87,9 +92,9 @@ class ProductsService {
     final now = DateTime.now().toUtc().toIso8601String();
     _db.raw.execute('''
       INSERT INTO stock_products (
-        id, name, description, type_id, format_id, quantity, image_key, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', [id, n, d, typeId, formatId, quantity, img, now, now]);
+        id, name, description, type_id, format_id, quantity, critical_threshold, image_key, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', [id, n, d, typeId, formatId, quantity, criticalThreshold, img, now, now]);
     return id;
   }
 
@@ -101,6 +106,7 @@ class ProductsService {
     required String formatId,
     required int quantity,
     required String imageKey,
+    int criticalThreshold = 10,
   }) {
     final exists = _db.raw.select(
       'SELECT id FROM stock_products WHERE id = ?',
@@ -121,7 +127,7 @@ class ProductsService {
 
     _db.raw.execute('''
       UPDATE stock_products
-      SET name = ?, description = ?, type_id = ?, format_id = ?, quantity = ?, image_key = ?, updated_at = ?
+      SET name = ?, description = ?, type_id = ?, format_id = ?, quantity = ?, critical_threshold = ?, image_key = ?, updated_at = ?
       WHERE id = ?
     ''', [
       n,
@@ -129,6 +135,7 @@ class ProductsService {
       typeId,
       formatId,
       quantity,
+      criticalThreshold,
       img,
       DateTime.now().toUtc().toIso8601String(),
       id

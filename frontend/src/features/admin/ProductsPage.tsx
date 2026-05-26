@@ -4,14 +4,17 @@ import { useAuth } from '../../auth/AuthContext'
 import StatusMessage from '../../components/StatusMessage'
 import { formatError } from '../../utils/errorUtils'
 import {
+  createOrder,
   createProduct,
   deleteProduct,
   getFormats,
   getProducts,
+  getSuppliers,
+  getSuppliersForProduct,
   getTypes,
   updateProduct,
 } from '../../api/adminApi'
-import type { StockFormat, StockProductView, StockType } from '../../api/types'
+import type { StockFormat, StockProductView, StockType, Supplier, ProductSupplier } from '../../api/types'
 import { useConfirm } from '../../components/confirm/ConfirmContext'
 
 const imageOptions = [
@@ -22,6 +25,8 @@ const imageOptions = [
   'produits-05.png',
 ] as const
 
+type FilterMode = 'all' | 'critical'
+
 export default function ProductsPage() {
   const { token } = useAuth()
   const confirm = useConfirm()
@@ -29,28 +34,58 @@ export default function ProductsPage() {
   const [types, setTypes] = useState<StockType[]>([])
   const [formats, setFormats] = useState<StockFormat[]>([])
   const [items, setItems] = useState<StockProductView[]>([])
+  const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
+  // Filtre
+  const [filter, setFilter] = useState<FilterMode>('all')
+
+  // Formulaire de création/modification
   const [editId, setEditId] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [typeId, setTypeId] = useState('')
   const [formatId, setFormatId] = useState('')
   const [quantity, setQuantity] = useState<number>(0)
+  const [criticalThreshold, setCriticalThreshold] = useState<number>(10)
   const [imageKey, setImageKey] = useState<string>(imageOptions[0])
 
+  // Sélection pour commande
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [orderQuantities, setOrderQuantities] = useState<Record<string, number>>({})
+  const [orderSuppliers, setOrderSuppliers] = useState<Record<string, string>>({})
+  const [productSuppliers, setProductSuppliers] = useState<Record<string, ProductSupplier[]>>({})
+
   const imageSrc = useMemo(() => `/images/${imageKey}`, [imageKey])
+
+  const filteredItems = useMemo(() => {
+    if (filter === 'critical') {
+      return items.filter((p) => p.quantity <= p.criticalThreshold)
+    }
+    return items
+  }, [items, filter])
+
+  const criticalCount = useMemo(() => {
+    return items.filter((p) => p.quantity <= p.criticalThreshold).length
+  }, [items])
 
   async function loadAll() {
     if (!token) return
     setLoading(true)
     setError(null)
     try {
-      const [t, f, p] = await Promise.all([getTypes(token), getFormats(token), getProducts(token)])
+      const [t, f, p, s] = await Promise.all([
+        getTypes(token),
+        getFormats(token),
+        getProducts(token),
+        getSuppliers(token),
+      ])
       setTypes(t)
       setFormats(f)
       setItems(p)
+      setSuppliers(s)
 
       // Default selections when creating a new product
       if (!editId) {
@@ -69,12 +104,98 @@ export default function ProductsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
 
+  // Charger les fournisseurs d'un produit quand il est sélectionné
+  async function loadProductSuppliers(productId: string) {
+    if (!token) return
+    try {
+      const ps = await getSuppliersForProduct(token, productId)
+      setProductSuppliers((prev) => ({ ...prev, [productId]: ps }))
+      // Définir le fournisseur par défaut
+      if (ps.length > 0) {
+        setOrderSuppliers((prev) => ({ ...prev, [productId]: prev[productId] ?? ps[0].id }))
+      }
+    } catch {
+      // fallback : utiliser la liste globale
+    }
+  }
+
+  function toggleSelect(productId: string, product: StockProductView) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(productId)) {
+        next.delete(productId)
+      } else {
+        next.add(productId)
+        // Quantité par défaut = double du seuil critique
+        if (!orderQuantities[productId]) {
+          setOrderQuantities((q) => ({ ...q, [productId]: product.criticalThreshold * 2 }))
+        }
+        // Charger les fournisseurs pour ce produit
+        loadProductSuppliers(productId)
+      }
+      return next
+    })
+  }
+
+  async function handleOrder() {
+    if (!token) return
+    if (selectedIds.size === 0) return
+
+    const ok = await confirm({
+      title: 'Confirmer la commande',
+      message: `Vous allez passer ${selectedIds.size} commande(s) de réapprovisionnement. Continuer ?`,
+      confirmText: 'Commander',
+    })
+    if (!ok) return
+
+    try {
+      for (const productId of selectedIds) {
+        const qty = orderQuantities[productId] ?? 20
+        const supplierId = orderSuppliers[productId]
+        if (!supplierId) {
+          throw new Error(`Veuillez sélectionner un fournisseur pour chaque produit.`)
+        }
+        await createOrder(token, {
+          productId,
+          supplierId,
+          quantity: qty,
+        })
+      }
+      setSuccess(`${selectedIds.size} commande(s) passée(s) avec succès !`)
+      setSelectedIds(new Set())
+      setOrderQuantities({})
+      setOrderSuppliers({})
+      await loadAll()
+    } catch (e) {
+      setError(formatError(e))
+    }
+  }
+
   return (
     <div className="bts-grid">
       <section className="bts-card">
         <h2 style={{ marginTop: 0 }}>Stocks de produits</h2>
+
+        {/* ── Boutons de filtrage ──────────────────────────────── */}
+        <div className="bts-filter-bar">
+          <button
+            className={`bts-filter-btn ${filter === 'all' ? 'active' : ''}`}
+            onClick={() => setFilter('all')}
+          >
+            Tous les produits ({items.length})
+          </button>
+          <button
+            className={`bts-filter-btn critical ${filter === 'critical' ? 'active' : ''}`}
+            onClick={() => setFilter('critical')}
+          >
+            <span className="bts-dot red" />
+            Stocks critiques ({criticalCount})
+          </button>
+        </div>
+
         {loading ? <div>Chargement...</div> : null}
         <StatusMessage message={error} type="error" onClose={() => setError(null)} />
+        <StatusMessage message={success} type="success" onClose={() => setSuccess(null)} />
 
         <table className="bts-table" aria-label="Liste produits">
           <thead>
@@ -84,80 +205,139 @@ export default function ProductsPage() {
               <th>Format</th>
               <th>Quantité</th>
               <th>Image</th>
-              <th style={{ width: 210 }}>Actions</th>
+              <th style={{ width: 280 }}>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {items.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <div style={{ fontWeight: 700 }}>{p.name}</div>
-                  <div style={{ color: '#6f6a7d', fontSize: 13 }}>{p.description.slice(0, 40)}{p.description.length > 40 ? '…' : ''}</div>
-                </td>
-                <td>{p.typeName}</td>
-                <td>{p.formatLabel}</td>
-                <td>{p.quantity}</td>
-                <td>
-                  <img className="bts-thumb" src={`/images/${p.imageKey}`} alt={p.imageKey} />
-                </td>
-                <td>
-                  <div className="bts-inline">
-                    <button
-                      className="bts-btn"
-                      onClick={() => {
-                        setEditId(p.id)
-                        setName(p.name)
-                        setDescription(p.description)
+            {filteredItems.map((p) => {
+              const isCritical = p.quantity <= p.criticalThreshold
+              const isSelected = selectedIds.has(p.id)
 
-                        const matchingType = types.find((t) => t.name === p.typeName)
-                        const matchingFormat = formats.find((f) => f.label === p.formatLabel)
-                        setTypeId(matchingType?.id ?? '')
-                        setFormatId(matchingFormat?.id ?? '')
-                        setQuantity(p.quantity)
-                        setImageKey(p.imageKey)
-                      }}
-                    >
-                      Modifier
-                    </button>
-                    <button
-                      className="bts-btn"
-                      onClick={async () => {
-                        if (!token) return
-                        const ok = await confirm({
-                          title: 'Supprimer le produit',
-                          message: 'Confirmer la suppression de ce produit ?',
-                          confirmText: 'Supprimer',
-                          tone: 'danger',
-                        })
-                        if (!ok) return
-                        try {
-                          await deleteProduct(token, p.id)
-                          if (editId === p.id) {
-                            setEditId(null)
-                            setName('')
-                            setDescription('')
+              return (
+                <tr key={p.id} className={isCritical ? 'bts-row-critical' : ''}>
+                  <td>
+                    <div style={{ fontWeight: 700 }}>{p.name}</div>
+                    <div style={{ color: '#6f6a7d', fontSize: 13 }}>{p.description.slice(0, 40)}{p.description.length > 40 ? '…' : ''}</div>
+                  </td>
+                  <td>{p.typeName}</td>
+                  <td>{p.formatLabel}</td>
+                  <td>
+                    <div className="bts-qty-cell">
+                      {p.quantity}
+                      {isCritical && <span className="bts-dot red" title={`Seuil critique : ${p.criticalThreshold}`} />}
+                    </div>
+                  </td>
+                  <td>
+                    <img className="bts-thumb" src={`/images/${p.imageKey}`} alt={p.imageKey} />
+                  </td>
+                  <td>
+                    <div className="bts-inline">
+                      <button
+                        className="bts-btn"
+                        onClick={() => {
+                          setEditId(p.id)
+                          setName(p.name)
+                          setDescription(p.description)
+                          setCriticalThreshold(p.criticalThreshold)
+
+                          const matchingType = types.find((t) => t.name === p.typeName)
+                          const matchingFormat = formats.find((f) => f.label === p.formatLabel)
+                          setTypeId(matchingType?.id ?? '')
+                          setFormatId(matchingFormat?.id ?? '')
+                          setQuantity(p.quantity)
+                          setImageKey(p.imageKey)
+                        }}
+                      >
+                        Modifier
+                      </button>
+                      <button
+                        className="bts-btn"
+                        onClick={async () => {
+                          if (!token) return
+                          const ok = await confirm({
+                            title: 'Supprimer le produit',
+                            message: 'Confirmer la suppression de ce produit ?',
+                            confirmText: 'Supprimer',
+                            tone: 'danger',
+                          })
+                          if (!ok) return
+                          try {
+                            await deleteProduct(token, p.id)
+                            if (editId === p.id) {
+                              setEditId(null)
+                              setName('')
+                              setDescription('')
+                            }
+                            await loadAll()
+                          } catch (e) {
+                            setError(formatError(e))
                           }
-                          await loadAll()
-                        } catch (e) {
-                          setError(formatError(e))
-                        }
-                      }}
-                    >
-                      Supprimer
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {items.length === 0 && !loading ? (
+                        }}
+                      >
+                        Supprimer
+                      </button>
+                      {/* ── Checkbox sélection commande ── */}
+                      {isCritical && (
+                        <label className="bts-checkbox-label" title="Sélectionner pour réapprovisionner">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelect(p.id, p)}
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    {/* ── Champs commande si sélectionné ── */}
+                    {isSelected && (
+                      <div className="bts-order-inline">
+                        <input
+                          type="number"
+                          min={1}
+                          className="bts-order-qty"
+                          value={orderQuantities[p.id] ?? p.criticalThreshold * 2}
+                          onChange={(e) =>
+                            setOrderQuantities((q) => ({ ...q, [p.id]: Number(e.target.value) }))
+                          }
+                          title="Quantité à commander"
+                        />
+                        <select
+                          className="bts-order-supplier"
+                          value={orderSuppliers[p.id] ?? ''}
+                          onChange={(e) =>
+                            setOrderSuppliers((s) => ({ ...s, [p.id]: e.target.value }))
+                          }
+                          title="Fournisseur"
+                        >
+                          <option value="" disabled>Fournisseur…</option>
+                          {(productSuppliers[p.id] ?? suppliers).map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
+            {filteredItems.length === 0 && !loading ? (
               <tr>
                 <td colSpan={6} style={{ color: '#6f6a7d' }}>
-                  Aucun produit en stock.
+                  {filter === 'critical' ? 'Aucun stock critique. Tout va bien !' : 'Aucun produit en stock.'}
                 </td>
               </tr>
             ) : null}
           </tbody>
         </table>
+
+        {/* ── Bouton Commander ── */}
+        {selectedIds.size > 0 && (
+          <div style={{ marginTop: 14 }}>
+            <button className="bts-btn primary" onClick={handleOrder}>
+              🛒 Commander ({selectedIds.size} produit{selectedIds.size > 1 ? 's' : ''})
+            </button>
+          </div>
+        )}
       </section>
 
       <aside className="bts-card">
@@ -212,15 +392,20 @@ export default function ProductsPage() {
             </div>
 
             <div className="bts-field" style={{ flex: 1 }}>
-              <label>Image</label>
-              <select value={imageKey} onChange={(e) => setImageKey(e.target.value)}>
-                {imageOptions.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
-              </select>
+              <label>Seuil critique</label>
+              <input type="number" value={criticalThreshold} onChange={(e) => setCriticalThreshold(Number(e.target.value))} />
             </div>
+          </div>
+
+          <div className="bts-field">
+            <label>Image</label>
+            <select value={imageKey} onChange={(e) => setImageKey(e.target.value)}>
+              {imageOptions.map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="bts-inline">
@@ -247,6 +432,7 @@ export default function ProductsPage() {
                       formatId,
                       quantity,
                       imageKey,
+                      criticalThreshold,
                     })
                   } else {
                     await createProduct(token, {
@@ -256,6 +442,7 @@ export default function ProductsPage() {
                       formatId,
                       quantity,
                       imageKey,
+                      criticalThreshold,
                     })
                   }
 
@@ -279,6 +466,7 @@ export default function ProductsPage() {
                   setName('')
                   setDescription('')
                   setQuantity(0)
+                  setCriticalThreshold(10)
                   setImageKey(imageOptions[0])
                 }}
               >
@@ -286,11 +474,8 @@ export default function ProductsPage() {
               </button>
             ) : null}
           </div>
-
-
         </div>
       </aside>
     </div>
   )
 }
-

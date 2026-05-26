@@ -8,7 +8,9 @@ import '../lib/src/http/auth_middleware.dart';
 import '../lib/src/infrastructure/db/app_database.dart';
 import '../lib/src/application/services/auth_service.dart';
 import '../lib/src/application/services/formats_service.dart';
+import '../lib/src/application/services/orders_service.dart';
 import '../lib/src/application/services/products_service.dart';
+import '../lib/src/application/services/suppliers_service.dart';
 import '../lib/src/application/services/types_service.dart';
 
 Middleware corsHeaders() {
@@ -52,12 +54,16 @@ Future<void> main() async {
   final typesService = TypesService(db);
   final formatsService = FormatsService(db);
   final productsService = ProductsService(db);
+  final suppliersService = SuppliersService(db);
+  final ordersService = OrdersService(db);
 
   final apiRouter = ApiRouter(
     authService: authService,
     typesService: typesService,
     formatsService: formatsService,
     productsService: productsService,
+    suppliersService: suppliersService,
+    ordersService: ordersService,
   ).router;
 
   final router = Router()

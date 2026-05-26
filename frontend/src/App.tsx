@@ -8,6 +8,7 @@ import { ProtectedRoute } from './features/admin/ProtectedRoute'
 import TypesPage from './features/admin/TypesPage'
 import FormatsPage from './features/admin/FormatsPage'
 import ProductsPage from './features/admin/ProductsPage'
+import OrdersPage from './features/admin/OrdersPage'
 import './styles/bts.css'
 
 function HomeRedirect() {
@@ -35,6 +36,7 @@ export default function App() {
               <Route path="produits" element={<ProductsPage />} />
               <Route path="types" element={<TypesPage />} />
               <Route path="formats" element={<FormatsPage />} />
+              <Route path="commandes" element={<OrdersPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

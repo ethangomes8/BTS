@@ -68,6 +68,45 @@ class AppDatabase {
 
     _db.execute('CREATE INDEX IF NOT EXISTS idx_stock_products_type_id ON stock_products(type_id);');
     _db.execute('CREATE INDEX IF NOT EXISTS idx_stock_products_format_id ON stock_products(format_id);');
+
+    // Add critical_threshold column if not exists (ALTER TABLE will fail if column already exists).
+    try {
+      _db.execute('ALTER TABLE stock_products ADD COLUMN critical_threshold INTEGER NOT NULL DEFAULT 10;');
+    } on SqliteException catch (_) {
+      // Column already exists – ignore.
+    }
+
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS suppliers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL DEFAULT ''
+      );
+    ''');
+
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS product_suppliers (
+        product_id TEXT NOT NULL,
+        supplier_id TEXT NOT NULL,
+        unit_price REAL NOT NULL DEFAULT 0.0,
+        PRIMARY KEY (product_id, supplier_id),
+        FOREIGN KEY (product_id) REFERENCES stock_products(id) ON DELETE CASCADE,
+        FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE CASCADE
+      );
+    ''');
+
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS orders (
+        id TEXT PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        supplier_id TEXT NOT NULL,
+        quantity INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        date TEXT NOT NULL,
+        FOREIGN KEY (product_id) REFERENCES stock_products(id) ON DELETE RESTRICT,
+        FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE RESTRICT
+      );
+    ''');
   }
 
   void _seedIfEmpty() {
@@ -190,6 +229,44 @@ class AppDatabase {
     }
 
     stmt.dispose();
+
+    // Seed suppliers
+    final suppliersCount = _db.select('SELECT COUNT(*) as c FROM suppliers').first['c'] as int;
+    if (suppliersCount == 0) {
+      final supplierRows = [
+        {'name': 'Houblonnière du Nord', 'email': 'contact@houblonniere.fr'},
+        {'name': 'Malterie Artisanale', 'email': 'info@malterie-artisanale.fr'},
+        {'name': 'Distillerie des Flandres', 'email': 'commande@distillerie-flandres.fr'},
+      ];
+
+      final supplierIds = <String>[];
+      for (final s in supplierRows) {
+        final sid = _uuid.v4();
+        supplierIds.add(sid);
+        _db.execute(
+          'INSERT INTO suppliers (id, name, email) VALUES (?, ?, ?)',
+          [sid, s['name'], s['email']],
+        );
+      }
+
+      // Link each product to 1-2 suppliers
+      final allProductIds = _db.select('SELECT id FROM stock_products').map((r) => r['id'] as String).toList();
+      for (var i = 0; i < allProductIds.length; i++) {
+        // Each product gets its "primary" supplier + optionally a second
+        final primarySupplier = supplierIds[i % supplierIds.length];
+        _db.execute(
+          'INSERT OR IGNORE INTO product_suppliers (product_id, supplier_id, unit_price) VALUES (?, ?, ?)',
+          [allProductIds[i], primarySupplier, 2.5 + i * 1.5],
+        );
+        if (i % 2 == 0) {
+          final secondarySupplier = supplierIds[(i + 1) % supplierIds.length];
+          _db.execute(
+            'INSERT OR IGNORE INTO product_suppliers (product_id, supplier_id, unit_price) VALUES (?, ?, ?)',
+            [allProductIds[i], secondarySupplier, 3.0 + i * 1.5],
+          );
+        }
+      }
+    }
   }
 
   Map<String, String> _parseDescriptionsFromTxt() {

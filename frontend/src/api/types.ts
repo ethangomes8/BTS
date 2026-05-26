@@ -14,6 +14,26 @@ export type StockProductView = {
   typeName: string
   formatLabel: string
   quantity: number
+  criticalThreshold: number
   imageKey: string
+}
+
+export type Supplier = {
+  id: string
+  name: string
+  email: string
+}
+
+export type ProductSupplier = Supplier & {
+  unitPrice: number
+}
+
+export type OrderView = {
+  id: string
+  productName: string
+  supplierName: string
+  quantity: number
+  status: string
+  date: string
 }
 

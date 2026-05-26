@@ -6,7 +6,9 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../application/services/auth_service.dart';
 import '../application/services/formats_service.dart';
+import '../application/services/orders_service.dart';
 import '../application/services/products_service.dart';
+import '../application/services/suppliers_service.dart';
 import '../application/services/types_service.dart';
 
 class ApiRouter {
@@ -15,15 +17,21 @@ class ApiRouter {
     required TypesService typesService,
     required FormatsService formatsService,
     required ProductsService productsService,
+    required SuppliersService suppliersService,
+    required OrdersService ordersService,
   })  : _authService = authService,
         _typesService = typesService,
         _formatsService = formatsService,
-        _productsService = productsService;
+        _productsService = productsService,
+        _suppliersService = suppliersService,
+        _ordersService = ordersService;
 
   final AuthService _authService;
   final TypesService _typesService;
   final FormatsService _formatsService;
   final ProductsService _productsService;
+  final SuppliersService _suppliersService;
+  final OrdersService _ordersService;
 
   Router get router {
     final router = Router();
@@ -46,7 +54,18 @@ class ApiRouter {
       ..get('/products', _getProductsHandler)
       ..post('/products', _postProductHandler)
       ..put('/products/<id>', _putProductHandler)
-      ..delete('/products/<id>', _deleteProductHandler);
+      ..delete('/products/<id>', _deleteProductHandler)
+
+      // ── Nouvelles routes : Fournisseurs ──────────────────────────────────
+      ..get('/suppliers', _getSuppliersHandler)
+      ..get('/suppliers/product/<productId>', _getSuppliersForProductHandler)
+      ..post('/suppliers', _postSupplierHandler)
+      ..put('/suppliers/<id>', _putSupplierHandler)
+      ..delete('/suppliers/<id>', _deleteSupplierHandler)
+
+      // ── Nouvelles routes : Commandes ─────────────────────────────────────
+      ..get('/orders', _getOrdersHandler)
+      ..post('/orders', _postOrderHandler);
 
     router.mount('/admin', admin);
 
@@ -219,6 +238,7 @@ class ApiRouter {
       'typeName': p.typeName,
       'formatLabel': p.formatLabel,
       'quantity': p.quantity,
+      'criticalThreshold': p.criticalThreshold,
       'imageKey': p.imageKey,
     }).toList()});
   }
@@ -232,6 +252,7 @@ class ApiRouter {
       final formatId = data['formatId'] as String?;
       final quantity = data['quantity'] as int?;
       final imageKey = data['imageKey'] as String?;
+      final criticalThreshold = data['criticalThreshold'] as int? ?? 10;
       if (name == null || description == null || typeId == null || formatId == null || quantity == null || imageKey == null) {
         return _error('Champs requis manquants.', statusCode: 400);
       }
@@ -243,6 +264,7 @@ class ApiRouter {
         formatId: formatId,
         quantity: quantity,
         imageKey: imageKey,
+        criticalThreshold: criticalThreshold,
       );
       return _json({'id': id}, statusCode: 201);
     } catch (e) {
@@ -259,6 +281,7 @@ class ApiRouter {
       final formatId = data['formatId'] as String?;
       final quantity = data['quantity'] as int?;
       final imageKey = data['imageKey'] as String?;
+      final criticalThreshold = data['criticalThreshold'] as int? ?? 10;
       if (name == null || description == null || typeId == null || formatId == null || quantity == null || imageKey == null) {
         return _error('Champs requis manquants.', statusCode: 400);
       }
@@ -270,6 +293,7 @@ class ApiRouter {
         formatId: formatId,
         quantity: quantity,
         imageKey: imageKey,
+        criticalThreshold: criticalThreshold,
       );
       return _json({'ok': true});
     } catch (e) {
@@ -285,5 +309,105 @@ class ApiRouter {
       return _error('Impossible de supprimer le produit.', statusCode: 400);
     }
   }
-}
 
+  // ════════════════════════════════════════════════════════════════════════════
+  // Fournisseurs
+  // ════════════════════════════════════════════════════════════════════════════
+
+  Response _getSuppliersHandler(Request request) {
+    final items = _suppliersService.list();
+    return _json({'items': items.map((s) => {
+      'id': s.id,
+      'name': s.name,
+      'email': s.email,
+    }).toList()});
+  }
+
+  Response _getSuppliersForProductHandler(Request request, String productId) {
+    final items = _suppliersService.listForProduct(productId);
+    return _json({'items': items});
+  }
+
+  Future<Response> _postSupplierHandler(Request request) async {
+    try {
+      final data = await _readJson(request);
+      final name = data['name'] as String?;
+      if (name == null) return _error('Nom du fournisseur manquant.', statusCode: 400);
+      final id = _suppliersService.create(
+        name: name,
+        email: data['email'] as String? ?? '',
+      );
+      return _json({'id': id}, statusCode: 201);
+    } catch (e) {
+      return _error('Impossible de créer le fournisseur.', statusCode: 400);
+    }
+  }
+
+  Future<Response> _putSupplierHandler(Request request, String id) async {
+    try {
+      final data = await _readJson(request);
+      _suppliersService.update(
+        id: id,
+        name: data['name'] as String? ?? '',
+        email: data['email'] as String? ?? '',
+      );
+      return _json({'ok': true});
+    } catch (e) {
+      return _error('Impossible de modifier le fournisseur.', statusCode: 400);
+    }
+  }
+
+  Future<Response> _deleteSupplierHandler(Request request, String id) async {
+    try {
+      _suppliersService.delete(id);
+      return _json({'ok': true});
+    } on SqliteException catch (e) {
+      if (e.extendedResultCode == 1811 || e.extendedResultCode == 787) {
+        return _json(
+          {'error': 'Impossible de supprimer : ce fournisseur est lié à des commandes.'},
+          statusCode: 409,
+        );
+      }
+      return _error('Erreur interne.', statusCode: 500);
+    } catch (e) {
+      return _error('Impossible de supprimer le fournisseur.', statusCode: 400);
+    }
+  }
+
+  // ════════════════════════════════════════════════════════════════════════════
+  // Commandes (Orders)
+  // ════════════════════════════════════════════════════════════════════════════
+
+  Response _getOrdersHandler(Request request) {
+    final items = _ordersService.list();
+    return _json({'items': items.map((o) => {
+      'id': o.id,
+      'productName': o.productName,
+      'supplierName': o.supplierName,
+      'quantity': o.quantity,
+      'status': o.status,
+      'date': o.date,
+    }).toList()});
+  }
+
+  Future<Response> _postOrderHandler(Request request) async {
+    try {
+      final data = await _readJson(request);
+      final productId = data['productId'] as String?;
+      final supplierId = data['supplierId'] as String?;
+      final quantity = data['quantity'] as int?;
+      if (productId == null || supplierId == null || quantity == null) {
+        return _error('productId, supplierId et quantity sont requis.', statusCode: 400);
+      }
+
+      final id = _ordersService.create(
+        productId: productId,
+        supplierId: supplierId,
+        quantity: quantity,
+      );
+      return _json({'id': id}, statusCode: 201);
+    } catch (e) {
+      return _error('Impossible de créer la commande : ${e.toString()}', statusCode: 400);
+    }
+  }
+}
