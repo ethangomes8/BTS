@@ -287,9 +287,7 @@ export default function ProductsPage() {
             ) : null}
           </div>
 
-          <p style={{ color: '#6f6a7d', fontSize: 13, marginTop: -2 }}>
-            Les images proviennent du dossier `frontend/public/images`.
-          </p>
+
         </div>
       </aside>
     </div>
