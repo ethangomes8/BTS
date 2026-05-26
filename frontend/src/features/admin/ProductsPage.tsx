@@ -71,6 +71,17 @@ export default function ProductsPage() {
     return items.filter((p) => p.quantity <= p.criticalThreshold).length
   }, [items])
 
+  // Max seuil critique parmi les produits sélectionnés
+  const maxSelectedThreshold = useMemo(() => {
+    if (selectedIds.size === 0) return 10
+    let max = 0
+    for (const pid of selectedIds) {
+      const p = items.find((i) => i.id === pid)
+      if (p && p.criticalThreshold > max) max = p.criticalThreshold
+    }
+    return max || 10
+  }, [selectedIds, items])
+
   async function loadAll() {
     if (!token) return
     setLoading(true)
@@ -126,16 +137,26 @@ export default function ProductsPage() {
         next.delete(productId)
       } else {
         next.add(productId)
-        // Quantité par défaut = double du seuil critique
-        if (!orderQuantities[productId]) {
-          setOrderQuantities((q) => ({ ...q, [productId]: product.criticalThreshold * 2 }))
-        }
         // Charger les fournisseurs pour ce produit
         loadProductSuppliers(productId)
       }
       return next
     })
   }
+
+  // Recalculer les quantités par défaut quand la sélection change
+  useEffect(() => {
+    if (selectedIds.size === 0) return
+    const defaultQty = maxSelectedThreshold * 2
+    setOrderQuantities(() => {
+      const updated: Record<string, number> = {}
+      for (const pid of selectedIds) {
+        updated[pid] = defaultQty
+      }
+      return updated
+    })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds, maxSelectedThreshold])
 
   async function handleOrder() {
     if (!token) return
@@ -176,17 +197,11 @@ export default function ProductsPage() {
       <section className="bts-card">
         <h2 style={{ marginTop: 0 }}>Stocks de produits</h2>
 
-        {/* ── Boutons de filtrage ──────────────────────────────── */}
+        {/* ── Bouton filtre toggle ──────────────────────────── */}
         <div className="bts-filter-bar">
           <button
-            className={`bts-filter-btn ${filter === 'all' ? 'active' : ''}`}
-            onClick={() => setFilter('all')}
-          >
-            Tous les produits ({items.length})
-          </button>
-          <button
             className={`bts-filter-btn critical ${filter === 'critical' ? 'active' : ''}`}
-            onClick={() => setFilter('critical')}
+            onClick={() => setFilter(filter === 'critical' ? 'all' : 'critical')}
           >
             <span className="bts-dot red" />
             Stocks critiques ({criticalCount})
@@ -276,7 +291,6 @@ export default function ProductsPage() {
                       >
                         Supprimer
                       </button>
-                      {/* ── Checkbox sélection commande ── */}
                       {isCritical && (
                         <label className="bts-checkbox-label" title="Sélectionner pour réapprovisionner">
                           <input
@@ -287,35 +301,6 @@ export default function ProductsPage() {
                         </label>
                       )}
                     </div>
-
-                    {/* ── Champs commande si sélectionné ── */}
-                    {isSelected && (
-                      <div className="bts-order-inline">
-                        <input
-                          type="number"
-                          min={1}
-                          className="bts-order-qty"
-                          value={orderQuantities[p.id] ?? p.criticalThreshold * 2}
-                          onChange={(e) =>
-                            setOrderQuantities((q) => ({ ...q, [p.id]: Number(e.target.value) }))
-                          }
-                          title="Quantité à commander"
-                        />
-                        <select
-                          className="bts-order-supplier"
-                          value={orderSuppliers[p.id] ?? ''}
-                          onChange={(e) =>
-                            setOrderSuppliers((s) => ({ ...s, [p.id]: e.target.value }))
-                          }
-                          title="Fournisseur"
-                        >
-                          <option value="" disabled>Fournisseur…</option>
-                          {(productSuppliers[p.id] ?? suppliers).map((s) => (
-                            <option key={s.id} value={s.id}>{s.name}</option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
                   </td>
                 </tr>
               )
@@ -330,26 +315,68 @@ export default function ProductsPage() {
           </tbody>
         </table>
 
-        {/* ── Bouton Commander ── */}
-        {selectedIds.size > 0 && (
-          <div style={{ marginTop: 14 }}>
-            <button className="bts-btn primary" onClick={handleOrder}>
-              🛒 Commander ({selectedIds.size} produit{selectedIds.size > 1 ? 's' : ''})
-            </button>
-          </div>
-        )}
       </section>
 
       <aside className="bts-card">
-        <h3 style={{ marginTop: 0 }}>{editId ? 'Modifier' : 'Créer'}</h3>
+        {selectedIds.size > 0 ? (
+          /* ── Panneau de commande ── */
+          <>
+            <h3 style={{ marginTop: 0 }}>Commande de réapprovisionnement</h3>
+            <div className="bts-form">
+              {Array.from(selectedIds).map((pid) => {
+                const product = items.find((p) => p.id === pid)
+                if (!product) return null
+                return (
+                  <div key={pid} className="bts-order-card">
+                    <div style={{ fontWeight: 700, marginBottom: 6 }}>{product.name}</div>
+                    <div className="bts-inline">
+                      <div className="bts-field" style={{ flex: 1 }}>
+                        <label>Quantité</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={orderQuantities[pid] ?? maxSelectedThreshold * 2}
+                          onChange={(e) =>
+                            setOrderQuantities((q) => ({ ...q, [pid]: Number(e.target.value) }))
+                          }
+                        />
+                      </div>
+                      <div className="bts-field" style={{ flex: 1 }}>
+                        <label>Fournisseur</label>
+                        <select
+                          value={orderSuppliers[pid] ?? ''}
+                          onChange={(e) =>
+                            setOrderSuppliers((s) => ({ ...s, [pid]: e.target.value }))
+                          }
+                        >
+                          <option value="" disabled>Choisir...</option>
+                          {(productSuppliers[pid] ?? suppliers).map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
 
-        <div className="bts-form">
-          <div className="bts-inline" style={{ justifyContent: 'space-between' }}>
-            <div className="bts-inline">
-              <div style={{ fontWeight: 700 }}>Aperçu</div>
-              <img className="bts-thumb" src={imageSrc} alt="Aperçu produit" />
+              <button className="bts-btn primary" onClick={handleOrder}>
+                Commander ({selectedIds.size} produit{selectedIds.size > 1 ? 's' : ''})
+              </button>
             </div>
-          </div>
+          </>
+        ) : (
+          /* ── Panneau créer/modifier ── */
+          <>
+            <h3 style={{ marginTop: 0 }}>{editId ? 'Modifier' : 'Créer'}</h3>
+
+            <div className="bts-form">
+              <div className="bts-inline" style={{ justifyContent: 'space-between' }}>
+                <div className="bts-inline">
+                  <div style={{ fontWeight: 700 }}>Aperçu</div>
+                  <img className="bts-thumb" src={imageSrc} alt="Aperçu produit" />
+                </div>
+              </div>
 
           <div className="bts-field">
             <label>Produit (nom)</label>
@@ -475,6 +502,8 @@ export default function ProductsPage() {
             ) : null}
           </div>
         </div>
+          </>
+        )}
       </aside>
     </div>
   )

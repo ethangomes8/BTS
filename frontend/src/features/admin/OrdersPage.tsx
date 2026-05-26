@@ -50,7 +50,7 @@ export default function OrdersPage() {
   return (
     <div style={{ maxWidth: 900 }}>
       <section className="bts-card">
-        <h2 style={{ marginTop: 0 }}>📋 Historique des commandes</h2>
+        <h2 style={{ marginTop: 0 }}>Historique des commandes</h2>
 
         {loading ? <div>Chargement...</div> : null}
         <StatusMessage message={error} type="error" onClose={() => setError(null)} />
